@@ -10,3 +10,6 @@ tmp/
 .pytest_cache/
 web/test/
 *.log
+
+# Clinic data
+*.sqlite3*

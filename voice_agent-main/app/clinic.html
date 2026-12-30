@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clinic · Reception</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#143634;font:16px system-ui}
+main{max-width:1060px;margin:auto;padding:5vw 20px}header,form,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,.row{justify-content:space-between}h1{font:normal clamp(32px,5vw,52px) Georgia;margin:12px 0}
+h2{font-size:20px;margin:0 0 16px}small,label{color:#496861;font-size:14px}
+section{background:white;padding:24px;border-radius:16px;margin:18px 0;border:1px solid #dce7e3}
+input,button{display:block;font:inherit;padding:12px;border:1px solid #c2d6d0;border-radius:8px;max-width:100%}
+input{margin-top:6px;color:inherit;background:#fafcfb}button{background:#07695e;color:white;cursor:pointer}
+button:hover{background:#084940}form{align-items:end}#login{max-width:430px;margin:10vh auto}
+#login label,#login input{width:100%}#error{color:#9b3110}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
+td,th{padding:14px 12px;border-bottom:1px solid #e8eeec}th{color:#54716a;font-size:13px}
+td button,#lock{background:white;color:#91412b;padding:8px 12px}td button:hover,#lock:hover{background:#fff2ed}
+#bill{background:#123e39;color:white}#bill small{color:#b9d8d2}strong{font:30px Georgia}aside{overflow:auto}
+</style>
+<main>
+<header><b>✚ &nbsp; RECEPTION</b><button hidden id="lock" style="display:none">Lock desk</button></header>
+<p role="alert" id="error"></p>
+<section id="login"><h1>Staff access</h1><p>Sign in to manage the clinic calendar.</p>
+<form id="auth"><label>Staff access key<input required type="password" id="key" autocomplete="off"></label>
+<button>Open calendar</button></form></section>
+<div hidden id="desk">
+<div class="row"><h1 id="title"></h1><form id="filter"><label>Calendar month<input type="month" id="month" required></label><button>Refresh</button></form></div>
+<section><h2>Publish appointments</h2>
+<form id="publish"><label>Doctor or service<input id="doctor" maxlength="60" required placeholder="Dr Rao · Dental"></label>
+<label>First slot · <span id="zone"></span><input type="datetime-local" step="1800" id="start" required></label>
+<label>30-minute slots<input id="count" type="number" value="1" min="1" max="24" required></label>
+<button>Publish</button></form></section>
+<section><h2>Appointment calendar</h2><small>Verify the caller independently before changing a booking. Cancelling reopens the time.</small>
+<aside><table><thead><tr><th>Local time</th><th>Doctor or service</th><th>Booking</th><th>Contact</th><th>Action</th></tr></thead>
+<tbody id="rows"></tbody></table></aside><p id="empty">No slots for this month.</p></section>
+<section id="bill" class="row"><div><h2>Monthly service estimate</h2><div id="usage"></div>
+<small>Based on confirmations this month, including later cancellations. Excludes taxes and provider costs.</small></div><strong id="total"></strong></section>
+</div></main>
+<script>
+const el=id=>document.getElementById(id)
+let key='',timer
+el('month').value=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7)
+async function api(path,method='GET',data){
+ const r=await fetch(path,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const result=await r.json()
+ if(!r.ok)throw Error(r.status===401?'Check your staff key.':typeof result.detail==='string'?result.detail:'Check the schedule details.')
+ return result
+}
+function run(fn){return async e=>{
+ e.preventDefault()
+ el('error').textContent=''
+ try{await fn();await refresh()}catch(err){el('error').textContent=err.message}
+}}
+async function refresh(){
+ const data=await api('/schedule?month='+el('month').value)
+ clearTimeout(timer);timer=setTimeout(()=>location.reload(),600000)
+ el('login').hidden=true;el('desk').hidden=false;el('lock').style.display='block';el('lock').hidden=false
+ el('title').textContent=data.name;el('zone').textContent=data.zone
+ el('usage').textContent='₹'+data.base+' base + '+data.count+' bookings × ₹'+data.fee
+ el('total').textContent='₹'+data.total.toLocaleString('en-IN')
+ el('rows').replaceChildren();el('empty').hidden=!!data.slots.length
+ for(const s of data.slots){
+  const row=el('rows').insertRow()
+  for(const v of [s.local,s.doctor,s.ref?'#'+s.ref:'Open',s.caller||'—'])row.insertCell().textContent=v
+  const btn=document.createElement('button')
+  btn.textContent=s.ref?'Cancel booking':'Withdraw'
+  btn.onclick=run(async()=>{
+   if(confirm(btn.textContent+' · '+s.doctor+' · '+s.local+'?'))
+     await api(s.ref?'/bookings/'+s.ref:'/slots/'+s.id,'DELETE')
+  })
+  row.insertCell().append(btn)
+ }
+}
+el('auth').onsubmit=run(()=>{key=el('key').value;el('key').value=''})
+el('filter').onsubmit=run(()=>{})
+el('month').onchange=run(()=>{})
+el('lock').onclick=()=>location.reload()
+el('publish').onsubmit=run(async()=>{
+ const start=el('start').value
+ await api('/schedule','POST',{doctor:el('doctor').value,start,count:+el('count').value})
+ el('month').value=start.slice(0,7)
+})
+</script></html>
