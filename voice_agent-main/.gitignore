@@ -22,3 +22,6 @@ benchmarks/inputs/
 node_modules/
 frontend/dist/
 *.tsbuildinfo
+
+# Clinic data
+*.sqlite3*
