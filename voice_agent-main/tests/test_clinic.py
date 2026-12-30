@@ -1,3 +1,4 @@
+import httpx
 import os
 import tempfile
 import unittest
@@ -19,6 +20,8 @@ class ClinicTest(unittest.TestCase):
                    TWILIO_AUTH_TOKEN="a"*32, STAFF_KEY="b"*32, CLINIC_AI="off",
                    CLINIC_DB=folder.name+"/db", BASE_INR="500", BOOKING_INR="20",
                    CLINIC_ZONE="Asia/Kolkata")
+        env["CLINIC_TTS"] = "twilio"
+        self.env = env
         with patch.dict(os.environ, env):
             self.client = TestClient(create_app())
         self.auth = {"Authorization":"Bearer "+"b"*32}
@@ -139,3 +142,50 @@ class ClinicTest(unittest.TestCase):
 
         with patch("app.clinic.OllamaLLM", Fake):
             self.assertEqual(asyncio.run(choose("ollama","next available",{"1":"10 am"})), "")
+
+    def enable_voice(self):
+        self.enterContext(patch.dict(os.environ, {"NO_PROXY": "*", "no_proxy": "*"}))
+        with patch.dict(os.environ, {**self.env, "CLINIC_TTS": "elevenlabs",
+                                     "ELEVENLABS_API_KEY": "synthetic-test-key",
+                                     "ELEVENLABS_VOICE_ID": "voice-en",
+                                     "ELEVENLABS_VOICE_ID_HI": "voice-hi"}):
+            self.client = TestClient(create_app())
+
+    @patch("httpx.AsyncClient.post")
+    def test_elevenlabs_call(self, post):
+        self.enable_voice()
+        audio = b"ID3" + bytes(200)
+        post.return_value = httpx.Response(200, headers={"content-type":"audio/mpeg"},
+                                          content=audio, request=httpx.Request("POST","https://example.org"))
+        greeting = self.turn("E")
+        self.assertEqual(self.turn("E",path="/call"), greeting)
+        self.assertEqual(post.await_count, 2)
+        for play in ET.fromstring(greeting).findall("Gather/Play"):
+            self.assertTrue(play.text.startswith("https://example.org/voice/"))
+            response = self.client.get(play.text)
+            self.assertEqual(response.content, audio)
+            self.assertIn("no-store", response.headers["cache-control"])
+        self.assertEqual(len(ET.fromstring(greeting).findall("Gather/Play")), 2)
+        self.assertEqual(self.client.get("/voice/missing.mp3").status_code,404)
+        self.turn("E","2")
+        self.turn("E","1")
+        self.turn("E",speech="एक")
+        self.turn("E","1")
+        result = ET.fromstring(self.turn("E","1"))
+        self.assertIsNotNone(result.find("Play"))
+        self.assertEqual(result.findtext("Say"), "1")
+        for call in post.await_args_list:
+            lang = call.kwargs["json"]["language_code"]
+            self.assertTrue(call.args[0].endswith("/voice-"+lang))
+            self.assertEqual(call.kwargs["headers"]["xi-api-key"],"synthetic-test-key")
+            self.assertNotIn("+12025550102",str(call))
+            self.assertFalse(call.kwargs["json"]["text"].isdecimal())
+
+    @patch("httpx.AsyncClient.post")
+    def test_elevenlabs_fallback(self, post):
+        self.enable_voice()
+        post.side_effect = [httpx.ReadTimeout("test"), httpx.Response(
+            429, request=httpx.Request("POST","https://example.org"))]
+        root = ET.fromstring(self.turn("T"))
+        self.assertEqual(len(root.findall("Gather/Say")),2)
+        self.assertIsNone(root.find("Gather/Play"))

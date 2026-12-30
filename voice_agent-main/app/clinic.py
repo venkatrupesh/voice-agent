@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.services.clinic_voice import ClinicVoice
 from app.services.llm import ChatMessage, GeminiLLM, LLMUsage, OllamaLLM
 
 PHONE = r"\+[1-9]\d{7,14}"
@@ -199,7 +200,8 @@ def dialog(db, state, digit, caller, sid, cfg, now):
         if cursor.rowcount:
             state.update(phase="done", step=None)
             say(root, tr("Booked. ", "बुक हो गया। ") + state["summary"] +
-                tr(". Reference ", "। बुकिंग नंबर ") + str(cursor.lastrowid))
+                tr(". Reference ", "। बुकिंग नंबर "))
+            say(root, str(cursor.lastrowid))
         else:
             say(root, tr("That time is unavailable.", "वह समय उपलब्ध नहीं है।"))
             menu("time")
@@ -225,6 +227,18 @@ def create_app():
     with transaction(path) as db:
         db.executescript(SCHEMA)
     app = FastAPI(openapi_url=None)
+    tts = os.getenv("CLINIC_TTS", "twilio")
+    if tts not in ("twilio", "elevenlabs"):
+        raise ValueError("CLINIC_TTS must be twilio or elevenlabs")
+    voice = ClinicVoice(cfg["url"]) if tts == "elevenlabs" else None
+    if voice:
+        @app.api_route("/voice/{token}.mp3", methods=["GET", "HEAD"])
+        async def clip(token: str):
+            audio = voice.audio(token)
+            if audio is None:
+                raise HTTPException(404)
+            return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
+
 
     def staff(authorization: str = Header("")):
         if not secrets.compare_digest(authorization.encode(), ("Bearer " + key).encode()):
@@ -334,6 +348,9 @@ def create_app():
                 xml = dialog(db, state, digit, caller, sid, cfg, int(time.time()))
                 db.execute("UPDATE calls SET state=? WHERE sid=?", (json.dumps(state), sid))
                 db.execute("INSERT INTO replies VALUES(?,?,?)", (sid, step, xml))
+        # Synthesize after committing. Replayed webhooks resolve fresh media URLs.
+        if voice:
+            xml = await voice.render(xml)
         return Response(xml, media_type="application/xml", headers={"Cache-Control":"no-store"})
 
     return app

@@ -2,7 +2,7 @@
 
 A single-clinic pilot for incoming appointment calls. [Original browser assistant and licence notes](voice_agent-main/README.md) · [GPL licence](voice_agent-main/LICENSE)
 
-The new FastAPI service uses the existing Ollama or Gemini adapter to match English and Hindi speech to published options. Twilio handles telephone audio. Short number choices work without an LLM. A caller selects a language, agrees to scheduling, picks a doctor and time, then presses 1 to confirm. Zero transfers to a configured reception number. No diagnosis, medical advice, patient lookup, or voice-only cancellation. Staff see a booking reference and caller ID, not a verified identity. Collect names through your approved registration process.
+The new FastAPI service uses the existing Ollama or Gemini adapter to match English and Hindi speech to published options. Twilio handles calls and speech recognition. Optional ElevenLabs voices can read the prompts. Short number choices work without an LLM. A caller selects a language, agrees to scheduling, picks a doctor and time, then presses 1 to confirm. Zero transfers to a configured reception number. No diagnosis, medical advice, patient lookup, or voice-only cancellation. Staff see a booking reference and caller ID, not a verified identity. Collect names through your approved registration process.
 
 ## Local trial on Windows
 
@@ -33,6 +33,23 @@ Open http://127.0.0.1:8010 and paste the staff key. Clear your clipboard afterwa
 2. Deploy only app.clinic:create_app behind HTTPS. Set CLINIC_URL to the exact external origin without a path. Route POST /call and /call/* unchanged to this service. Restrict the desk and management routes to a private network. Configure the number's incoming voice webhook as HTTP POST to https://YOUR-HOST/call. Configure a separate provider fallback to staffed reception if the application is down.
 3. Set CLINIC_AI to ollama with an available OLLAMA_MODEL and OLLAMA_BASE_URL, or gemini with GEMINI_API_KEY and GEMINI_MODEL after data review. Default off supports number words and keypad. With AI enabled, unmatched doctor/time speech and menu options go to the model. The model can only suggest an option. Four-second timeout or unclear output leads to a retry or staff. Restart after configuration changes.
 4. Publish two test slots. Call from a test phone with visible caller ID. Check English and Hindi prompts, speech, keypad, confirmation, duplicate prevention, 0 transfer and staff cancellation. Verify Polly.Aditi and Gather with en-IN and hi-IN on the actual account. Check the monthly estimate and test a provider outage. No live call or paid service is provisioned by this repository.
+
+## Natural phone speech with ElevenLabs
+
+Before starting the clinic server, run the following in the same PowerShell session. The prompt hides the key from terminal history. Use a restricted text-to-speech key. Do not commit the key or paste it into chat.
+
+~~~powershell
+$env:CLINIC_TTS = "elevenlabs"
+$env:ELEVENLABS_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "ElevenLabs API key" -AsSecureString)).Password
+~~~
+
+The default voice ID is JBFqnCBsd6RMkjVDRZzb. To change it, set ELEVENLABS_VOICE_ID to an accessible voice ID from your ElevenLabs account. Optionally set ELEVENLABS_VOICE_ID_HI for a separate Hindi speaker. Restart after changes. Set CLINIC_TTS to twilio to disable ElevenLabs. This setting affects the phone service only and works independently of CLINIC_AI.
+
+- Forward HTTPS GET and HEAD /voice/*.mp3 to the **same single worker** as /call. No staff login on media URLs. Keep URLs out of proxy logs and disable CDN caching. Test by calling the number and listening to both languages. Check for fallback warnings in the server console.
+- Eleven Flash v2.5 receives the scripted prompts, clinic name, doctor labels, available times and confirmation summary. Keep patient details out of schedule labels. The booking reference is read separately by Twilio. Review ElevenLabs data handling and costs before enabling it. The service never forwards caller audio or caller ID to ElevenLabs.
+- Up to 128 generated clips are reused in memory for 20 minutes. A timeout, invalid audio, rate limit or full cache leaves the original Twilio speech in place. If Twilio cannot fetch a generated file after receiving its URL, check your HTTPS routing and provider fallback. Server restarts invalidate existing clip URLs.
+
+[ElevenLabs speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) · [Twilio audio playback](https://www.twilio.com/docs/voice/twiml/play)
 
 ## Selling a managed pilot
 
