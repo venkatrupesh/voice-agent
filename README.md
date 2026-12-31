@@ -1,5 +1,22 @@
 # Clinic voice receptionist
 
+**AI voice-agent integration | Appointment scheduling pilot**
+
+This repository demonstrates adapting an existing browser voice assistant into a clinic reception workflow. The focus is voice interaction, published appointment slots, confirmation and staff handoff, not medical triage.
+
+| Layer | Technology / responsibility |
+| --- | --- |
+| Backend | FastAPI appointment service |
+| Telephony | Twilio voice webhooks and speech recognition |
+| Intent handling | Ollama or Gemini adapter; keypad fallback |
+| Speech output | Twilio or optional ElevenLabs |
+| Verification | Local unit tests and manual test-call checklist |
+
+**Start here:** [application source](voice_agent-main/app/) · [tests](voice_agent-main/tests/) · [upstream assistant and credits](voice_agent-main/README.md) · [license](voice_agent-main/LICENSE).
+
+Pilot only: live telephony requires configured provider accounts; use synthetic data for development and do not present this as an operational clinic service.
+
+
 A single-clinic pilot for incoming appointment calls. [Original browser assistant and licence notes](voice_agent-main/README.md) · [GPL licence](voice_agent-main/LICENSE)
 
 The new FastAPI service uses the existing Ollama or Gemini adapter to match English and Hindi speech to published options. Twilio handles calls and speech recognition. Optional ElevenLabs voices can read the prompts. Short number choices work without an LLM. A caller selects a language, agrees to scheduling, picks a doctor and time, then presses 1 to confirm. Zero transfers to a configured reception number. No diagnosis, medical advice, patient lookup, or voice-only cancellation. Staff see a booking reference and caller ID, not a verified identity. Collect names through your approved registration process.
